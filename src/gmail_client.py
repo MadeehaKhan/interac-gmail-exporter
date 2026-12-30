@@ -3,14 +3,8 @@
 from __future__ import annotations
 
 import base64
-import os
 from pathlib import Path
 from typing import Callable
-
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
-from googleapiclient.discovery import build
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 
@@ -24,15 +18,30 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def _google_imports():
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+        from google_auth_oauthlib.flow import InstalledAppFlow
+        from googleapiclient.discovery import build
+    except ImportError as exc:
+        raise RuntimeError(
+            "Gmail export needs the Google API libraries. "
+            "Run: pip install -r requirements.txt"
+        ) from exc
+    return Request, Credentials, InstalledAppFlow, build
+
+
 def get_credentials(
     credentials_path: Path | None = None,
     token_path: Path | None = None,
-) -> Credentials:
+):
     root = _project_root()
     credentials_path = credentials_path or root / "credentials.json"
     token_path = token_path or root / "token.json"
 
-    creds: Credentials | None = None
+    Request, Credentials, InstalledAppFlow, _build = _google_imports()
+    creds = None
     if token_path.exists():
         creds = Credentials.from_authorized_user_file(str(token_path), SCOPES)
 
@@ -52,7 +61,8 @@ def get_credentials(
     return creds
 
 
-def build_gmail_service(creds: Credentials | None = None):
+def build_gmail_service(creds=None):
+    _request, _credentials, _flow, build = _google_imports()
     if creds is None:
         creds = get_credentials()
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
@@ -172,12 +182,16 @@ def fetch_messages(
         headers = payload.get("headers", [])
         body = extract_body_from_payload(payload)
 
+        header_id = get_header(headers, "Message-ID") or get_header(headers, "Message-Id")
         messages.append(
             {
-                "id": msg.get("id", mid),
+                "id": header_id or msg.get("id", mid),
                 "date": get_header(headers, "Date"),
                 "subject": get_header(headers, "Subject"),
                 "from_email": get_header(headers, "From"),
+                "to_email": get_header(headers, "To"),
+                "delivered_to": get_header(headers, "Delivered-To"),
+                "cc": get_header(headers, "Cc"),
                 "body": body,
             }
         )

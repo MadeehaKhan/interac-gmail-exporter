@@ -1,6 +1,8 @@
 credentials.json
 token.json
 output/
+*.mbox
+*.mbx
 __pycache__/
 *.pyc
 .venv/
